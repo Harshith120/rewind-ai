@@ -1,6 +1,7 @@
 "use client";
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import ParticleShowcase from "./ParticleShowcase";
 
 type Memory = {
@@ -413,6 +414,7 @@ export default function Home() {
           </a>
           <div className="topbar-actions">
             <span className="local-badge"><span /> LOCAL PREVIEW</span>
+            <Link href="/social" className="social-top-link">Memory circles</Link>
             <button className="export-button" onClick={exportArchive} type="button">Export archive <Icon name="arrow" size={15} /></button>
             <button className="icon-button" aria-label="Search memories" onClick={() => document.getElementById("memory-search")?.focus()} type="button"><Icon name="search" /></button>
             <button className="top-add" onClick={() => setShowAdd(true)} aria-label="Add memory" type="button"><Icon name="plus" size={17} /><span>Add memory</span></button>

@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+import "@fontsource-variable/bodoni-moda/wght.css";
+import "@fontsource-variable/bodoni-moda/wght-italic.css";
+import "@fontsource-variable/plus-jakarta-sans/wght.css";
 import "./globals.css";
 
 export const metadata: Metadata = {

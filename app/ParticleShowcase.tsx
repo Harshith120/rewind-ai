@@ -13,7 +13,8 @@ const scenes = [
 
 const width = 600;
 const height = 360;
-const particleCount = 3000;
+const sceneParticleCount = 3000;
+const imageParticleCount = 8000;
 
 type Target = { x: number; y: number; color: string };
 type Particle = Target & { homeX: number; homeY: number; vx: number; vy: number; size: number };
@@ -110,13 +111,7 @@ function drawSample(ctx: CanvasRenderingContext2D) {
   }
 }
 
-function createTargets(picture: Picture): Target[] {
-  const source = document.createElement("canvas");
-  source.width = width;
-  source.height = height;
-  const ctx = source.getContext("2d", { willReadFrequently: true });
-  if (!ctx) throw new Error("Your browser could not create the particle preview.");
-
+function drawPicture(ctx: CanvasRenderingContext2D, picture: Picture) {
   if (picture.kind === "scene") {
     drawScene(ctx, picture.index);
   } else if (picture.kind === "sample") {
@@ -125,20 +120,31 @@ function createTargets(picture: Picture): Target[] {
     const scale = Math.min(430 / picture.image.naturalWidth, 280 / picture.image.naturalHeight);
     const imageWidth = picture.image.naturalWidth * scale;
     const imageHeight = picture.image.naturalHeight * scale;
+    ctx.imageSmoothingQuality = "high";
     ctx.drawImage(picture.image, (width - imageWidth) / 2, (height - imageHeight) / 2, imageWidth, imageHeight);
   }
+}
+
+function createTargets(picture: Picture): Target[] {
+  const source = document.createElement("canvas");
+  source.width = width;
+  source.height = height;
+  const ctx = source.getContext("2d", { willReadFrequently: true });
+  if (!ctx) throw new Error("Your browser could not create the particle preview.");
+
+  drawPicture(ctx, picture);
 
   const pixels = ctx.getImageData(0, 0, width, height).data;
   const candidates: Target[] = [];
-  const step = picture.kind === "scene" ? 2 : 4;
-  const lift = (value: number) => picture.kind === "scene" ? value : Math.round(value * 0.85 + 30);
+  const step = 2;
+  const particleCount = picture.kind === "scene" ? sceneParticleCount : imageParticleCount;
   for (let y = 0; y < height; y += step) {
     for (let x = 0; x < width; x += step) {
       const offset = (y * width + x) * 4;
       if (pixels[offset + 3] < 80) continue;
-      const r = lift(pixels[offset]);
-      const g = lift(pixels[offset + 1]);
-      const b = lift(pixels[offset + 2]);
+      const r = pixels[offset];
+      const g = pixels[offset + 1];
+      const b = pixels[offset + 2];
       candidates.push({ x, y, color: `rgb(${r},${g},${b})` });
     }
   }
@@ -181,6 +187,12 @@ export default function ParticleShowcase() {
       setError("Your browser could not display the particle preview.");
       return;
     }
+    const imageLayer = document.createElement("canvas");
+    const imageContext = imageLayer.getContext("2d");
+    if (!imageContext) {
+      setError("Your browser could not display the particle preview.");
+      return;
+    }
     let targets: Target[];
     try {
       targets = createTargets(picture);
@@ -203,11 +215,53 @@ export default function ParticleShowcase() {
       x: Math.random() * width, y: Math.random() * height, size: Math.random() * 1.2 + 0.25, alpha: Math.random() * 0.55 + 0.12,
     }));
     let frame = 0;
+    let imageOpacity = still ? 1 : 0;
+    let interactionStrength = 0;
+    let lastPointer: { x: number; y: number } | null = null;
+    const resize = () => {
+      const rect = canvas.getBoundingClientRect();
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      const pixelWidth = Math.max(1, Math.round(rect.width * ratio));
+      const pixelHeight = Math.max(1, Math.round(rect.height * ratio));
+      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight || imageLayer.width !== pixelWidth || imageLayer.height !== pixelHeight) {
+        canvas.width = imageLayer.width = pixelWidth;
+        canvas.height = imageLayer.height = pixelHeight;
+        ctx.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
+        imageContext.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
+      }
+      if (still) render();
+    };
     const render = () => {
       ctx.clearRect(0, 0, width, height);
       for (const star of stars) {
         ctx.fillStyle = `rgba(224, 192, 255, ${star.alpha})`;
         ctx.fillRect(star.x, star.y, star.size, star.size);
+      }
+      if (picture.kind !== "scene") {
+        imageOpacity = Math.min(1, imageOpacity + 0.012);
+        if (pointer.current && !still) {
+          lastPointer = pointer.current;
+          interactionStrength = 1;
+        } else {
+          interactionStrength = interactionStrength < 0.01 ? 0 : interactionStrength * 0.94;
+        }
+        imageContext.clearRect(0, 0, width, height);
+        imageContext.globalCompositeOperation = "source-over";
+        drawPicture(imageContext, picture);
+        if (lastPointer && interactionStrength > 0) {
+          const { x, y } = lastPointer;
+          const mask = imageContext.createRadialGradient(x, y, 20, x, y, 90);
+          mask.addColorStop(0, `rgba(0,0,0,${interactionStrength})`);
+          mask.addColorStop(1, "rgba(0,0,0,0)");
+          imageContext.globalCompositeOperation = "destination-out";
+          imageContext.fillStyle = mask;
+          imageContext.fillRect(x - 90, y - 90, 180, 180);
+          imageContext.globalCompositeOperation = "source-over";
+        }
+        ctx.save();
+        ctx.globalAlpha = imageOpacity;
+        ctx.drawImage(imageLayer, 0, 0, width, height);
+        ctx.restore();
       }
       for (const particle of particles) {
         if (!still) {
@@ -228,13 +282,25 @@ export default function ParticleShowcase() {
           particle.x += particle.vx;
           particle.y += particle.vy;
         }
-        ctx.fillStyle = particle.color;
-        ctx.fillRect(particle.x, particle.y, particle.size, particle.size);
+        if (picture.kind === "scene" || (!still && (imageOpacity < 1 || interactionStrength > 0))) {
+          ctx.globalAlpha = picture.kind === "scene" ? 1 : Math.max(1 - imageOpacity, interactionStrength);
+          ctx.fillStyle = particle.color;
+          ctx.fillRect(particle.x, particle.y, particle.size, particle.size);
+        }
       }
+      ctx.globalAlpha = 1;
       if (!still) frame = requestAnimationFrame(render);
     };
-    render();
-    return () => cancelAnimationFrame(frame);
+    const observer = new ResizeObserver(resize);
+    observer.observe(canvas);
+    window.addEventListener("resize", resize);
+    resize();
+    if (!still) render();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", resize);
+      cancelAnimationFrame(frame);
+    };
   }, [picture, reducedMotion]);
 
   const selectScene = (index: number) => {
