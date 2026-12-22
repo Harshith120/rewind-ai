@@ -581,3 +581,56 @@ h1 { margin-bottom: 22px; color: #fff; font-family: var(--sans); font-size: clam
 @media (prefers-reduced-motion: reduce) {
   .particle-dust, .particle-shape { animation: none; }
 }
+
+.showcase { position: relative; margin-bottom: 85px; }
+.showcase-hero { position: relative; display: grid; min-height: 390px; grid-template-columns: 1fr 1.15fr; align-items: center; }
+.showcase-copy { position: relative; z-index: 1; padding: 25px 0; pointer-events: none; }
+.showcase-copy .eyebrow { margin-bottom: 23px; }
+.showcase-copy h1 { font-size: clamp(44px, 5.2vw, 76px); }
+.showcase-copy h1 span { color: #e4c8ee; }
+.showcase-description { max-width: 420px; margin: 0; color: #f0e9f2; font-size: clamp(16px, 1.5vw, 20px); line-height: 1.5; }
+.showcase-note { margin: 14px 0 0; color: #ad9db6; font-size: 11px; line-height: 1.6; }
+.particle-stage { position: relative; min-width: 0; background: radial-gradient(ellipse at center, rgba(102,45,126,.23), transparent 68%); }
+.particle-stage canvas { display: block; width: 100%; height: auto; aspect-ratio: 5 / 3; touch-action: none; cursor: crosshair; }
+.particle-caption { position: absolute; right: 8%; bottom: 5%; color: #aa96b1; font-size: 9px; font-weight: 700; letter-spacing: 1.4px; pointer-events: none; }
+.scene-controls { display: flex; flex-wrap: wrap; gap: 9px; margin: 0 0 32px; }
+.scene-button, .preview-button { min-height: 47px; padding: 0 20px; border: 1px solid #5b4b63; border-radius: 999px; background: rgba(15,9,21,.55); color: #f6f1f8; font-size: 12px; font-weight: 600; cursor: pointer; transition: background .2s, border-color .2s, transform .2s; }
+.scene-button:hover, .preview-button:hover { border-color: #dbb8e9; background: #291a32; transform: translateY(-2px); }
+.scene-button.active { border-color: #fff; background: #fff; color: #140d19; }
+.preview-actions { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 23px 25px; border: 1px solid #403048; border-radius: 16px; background: linear-gradient(110deg, #21152b, #15101c); }
+.preview-actions > div:first-child { display: flex; align-items: center; gap: 15px; }
+.preview-actions > div:first-child > span:last-child { display: grid; gap: 6px; }
+.preview-actions strong { color: #f7effa; font-size: 13px; font-weight: 600; }
+.preview-actions small { color: #bcabc4; font-size: 10px; line-height: 1.5; }
+.preview-star { display: grid; width: 42px; height: 42px; flex: 0 0 auto; place-items: center; border-radius: 50%; background: #493253; color: #f4d0ff; font-size: 20px; }
+.preview-buttons { display: flex; flex-wrap: wrap; gap: 9px; }
+.preview-button { min-height: 41px; padding: 0 16px; white-space: nowrap; }
+.preview-button span { margin-left: 9px; font-size: 14px; }
+.preview-button-primary { border-color: #f8f2fa; background: #f8f2fa; color: #1b1120; }
+.preview-button-primary:hover { background: #dfc7ec; color: #1b1120; }
+.preview-error { margin: 12px 0 0; color: #ffb5ad; font-size: 12px; }
+.archive-heading { padding-top: 40px; border-top: 1px solid #38293f; }
+.archive-heading .eyebrow { margin-bottom: 10px; }
+.archive-heading h2 { margin: 0 0 9px; color: #fbf8fc; font-size: clamp(25px, 3vw, 38px); font-weight: 400; letter-spacing: -.04em; }
+.archive-heading > p:last-child { margin: 0 0 23px; color: #b7a7bd; font-size: 12px; }
+@media (max-width: 900px) {
+  .preview-actions { align-items: flex-start; flex-direction: column; }
+}
+@media (max-width: 760px) {
+  .showcase { margin-bottom: 60px; }
+  .showcase-hero { min-height: 0; grid-template-columns: 1fr; }
+  .showcase-copy { padding: 26px 0 0; }
+  .showcase-copy h1 { font-size: clamp(40px, 8vw, 58px); }
+  .particle-stage { width: min(100%, 560px); margin: -5px auto 0; }
+  .scene-controls { gap: 7px; margin-bottom: 24px; }
+  .scene-button { min-height: 42px; padding: 0 15px; font-size: 11px; }
+  .preview-actions { padding: 20px; }
+}
+@media (max-width: 470px) {
+  .showcase-copy h1 { font-size: 42px; }
+  .showcase-description { font-size: 15px; }
+  .particle-stage { margin-top: 0; }
+  .particle-caption { font-size: 8px; }
+  .preview-buttons { width: 100%; }
+  .preview-button { flex: 1; padding: 0 12px; font-size: 10px; }
+}

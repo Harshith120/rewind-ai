@@ -19,6 +19,9 @@ Open [http://localhost:3000](http://localhost:3000).
 - Ask simple keyword-based questions and see the matching source memories.
 - Discover related memories that share people, places, or story details.
 - Export memory text and metadata as JSON.
+- Explore six interactive particle scenes or turn a sample image or your own photo into particles. Photo previews stay on your device and are not saved to the archive.
+
+The particle scenes are visual concepts, not additional product features. They change automatically until you choose a scene or image; reduced-motion settings disable the animation and automatic changes.
 
 Your archive is stored in this browser's IndexedDB. Nothing is sent to a server. The first launch includes clearly fictional example memories so the interface is useful immediately; delete this site's browser data to reset the local archive.
 

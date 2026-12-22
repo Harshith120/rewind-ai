@@ -1,6 +1,7 @@
 "use client";
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import ParticleShowcase from "./ParticleShowcase";
 
 type Memory = {
   id: string;
@@ -222,57 +223,6 @@ function Icon({ name, size = 20 }: { name: string; size?: number }) {
   );
 }
 
-function ParticleArtwork({ activeTab }: { activeTab: string }) {
-  const random = (seed: number) => {
-    const value = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
-    return value - Math.floor(value);
-  };
-  const points: { x: number; y: number; size: number; opacity: number; color: string }[] = [];
-  const addLine = (x1: number, y1: number, x2: number, y2: number, seed: number) => {
-    for (let i = 0; i < 95; i++) {
-      const progress = random(seed + i * 3);
-      points.push({
-        x: x1 + (x2 - x1) * progress + (random(seed + i * 3 + 1) - 0.5) * 8,
-        y: y1 + (y2 - y1) * progress + (random(seed + i * 3 + 2) - 0.5) * 8,
-        size: 0.7 + random(seed + i * 5) * 1.8,
-        opacity: 0.65 + random(seed + i * 7) * 0.35,
-        color: random(seed + i * 11) > 0.35 ? "#fffaff" : "#dc8cff",
-      });
-    }
-  };
-  if (activeTab === "timeline") {
-    addLine(90, 150, 155, 95, 10);
-    addLine(155, 95, 215, 145, 410);
-    addLine(215, 145, 285, 60, 810);
-    addLine(285, 60, 350, 115, 1210);
-  } else {
-    addLine(105, 163, 165, 100, 10);
-    addLine(165, 100, 205, 132, 410);
-    addLine(205, 132, 255, 75, 810);
-    addLine(255, 75, 315, 163, 1210);
-    addLine(105, 163, 315, 163, 1610);
-  }
-  for (let i = 0; i < 100; i++) {
-    const angle = random(i + 2000) * Math.PI * 2;
-    const radius = 23 + (random(i + 2300) - 0.5) * 5;
-    points.push({ x: 150 + Math.cos(angle) * radius, y: 58 + Math.sin(angle) * radius, size: 0.7 + random(i + 2500) * 1.5, opacity: 0.9, color: "#fffaff" });
-  }
-  return (
-    <svg className="particle-art" viewBox="0 0 420 230" aria-hidden="true">
-      <defs><radialGradient id="particle-glow"><stop stopColor="#9b39d4" stopOpacity=".25" /><stop offset="1" stopColor="#170921" stopOpacity="0" /></radialGradient></defs>
-      <ellipse cx="215" cy="118" rx="200" ry="110" fill="url(#particle-glow)" />
-      <g className="particle-dust">
-        {Array.from({ length: 220 }, (_, i) => {
-          const angle = random(i + 3000) * Math.PI * 2;
-          const radius = Math.sqrt(random(i + 4000));
-          return <circle key={i} cx={210 + Math.cos(angle) * radius * 200} cy={115 + Math.sin(angle) * radius * 105} r={0.45 + random(i + 5000) * 1.1} fill={i % 5 === 0 ? "#cb79fc" : "#f7eaff"} opacity={0.25 + random(i + 6000) * 0.65} />;
-        })}
-      </g>
-      <g className="particle-shape">{points.map((point, index) => <circle key={index} cx={point.x} cy={point.y} r={point.size} fill={point.color} opacity={point.opacity} />)}</g>
-    </svg>
-  );
-}
-
 function MemoryCard({
   memory,
   allMemories,
@@ -471,15 +421,9 @@ export default function Home() {
 
         <div className="page-content">
           {storageError && <div className="storage-warning" role="alert">{storageError}</div>}
-          <div className="greeting-row">
-            <div>
-              <p className="eyebrow"><span className="eyebrow-star">✳</span> YOUR PRIVATE MEMORY SPACE</p>
-              <h1>{activeTab === "timeline" ? <>Every chapter,<br />one beautiful path.</> : activeTab === "memories" ? <>A universe of<br />moments, yours.</> : <>The moments that<br />make you, you.</>}</h1>
-              <p className="page-subtitle">{activeTab === "timeline" ? "Walk through the moments that brought you here." : activeTab === "memories" ? "All the little pieces of your story, together." : "A place for everything you want to remember."}</p>
-            </div>
-            <ParticleArtwork activeTab={activeTab} />
-          </div>
+          <ParticleShowcase />
 
+          <div className="archive-heading"><p className="eyebrow">YOUR PRIVATE SPACE</p><h2>Your memories, right here.</h2><p>Explore the archive that lives on this device.</p></div>
           <nav className="main-nav" aria-label="Main navigation">
             {navItems.map((item) => (
               <button key={item.id} className={`nav-link ${activeTab === item.id ? "active" : ""}`} aria-current={activeTab === item.id ? "page" : undefined} onClick={() => { setActiveTab(item.id); setQuery(""); }} type="button">
