@@ -131,13 +131,14 @@ function createTargets(picture: Picture): Target[] {
   const pixels = ctx.getImageData(0, 0, width, height).data;
   const candidates: Target[] = [];
   const step = picture.kind === "scene" ? 2 : 4;
+  const lift = (value: number) => picture.kind === "scene" ? value : Math.round(value * 0.85 + 30);
   for (let y = 0; y < height; y += step) {
     for (let x = 0; x < width; x += step) {
       const offset = (y * width + x) * 4;
       if (pixels[offset + 3] < 80) continue;
-      const r = pixels[offset];
-      const g = pixels[offset + 1];
-      const b = pixels[offset + 2];
+      const r = lift(pixels[offset]);
+      const g = lift(pixels[offset + 1]);
+      const b = lift(pixels[offset + 2]);
       candidates.push({ x, y, color: `rgb(${r},${g},${b})` });
     }
   }
@@ -154,6 +155,8 @@ export default function ParticleShowcase() {
   const fileRef = useRef<HTMLInputElement>(null);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const uploadVersion = useRef(0);
+
+  useEffect(() => () => { uploadVersion.current++; }, []);
 
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -194,7 +197,7 @@ export default function ParticleShowcase() {
       y: still ? target.y : target.y + (Math.random() - 0.5) * 150,
       vx: 0,
       vy: 0,
-      size: 0.7 + Math.random() * 1.15,
+      size: picture.kind === "scene" ? 0.9 + Math.random() * 1.25 : 1.8 + Math.random() * 1.2,
     }));
     const stars = Array.from({ length: 300 }, () => ({
       x: Math.random() * width, y: Math.random() * height, size: Math.random() * 1.2 + 0.25, alpha: Math.random() * 0.55 + 0.12,
@@ -278,7 +281,7 @@ export default function ParticleShowcase() {
     pointer.current = { x: (event.clientX - rect.left) / rect.width * width, y: (event.clientY - rect.top) / rect.height * height };
   };
   const label = picture.kind === "scene" ? scenes[picture.index].name : picture.kind === "sample" ? "Sample sunset memory" : "Your photo";
-  const description = picture.kind === "scene" ? scenes[picture.index].description : "A moment, made of light. Your photo stays on this device.";
+  const description = picture.kind === "scene" ? scenes[picture.index].description : picture.kind === "sample" ? "A little sunset, made of light." : "A moment, made of light. Your photo stays on this device.";
 
   return (
     <section className="showcase" aria-label="Living memory interactive preview">
