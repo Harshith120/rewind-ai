@@ -111,6 +111,8 @@ begin
     raise exception 'Owner cannot see member directory';
   end if;
 end $$;
+insert into public.circle_invitations(id, circle_id, email, invited_by)
+values ('10000000-0000-0000-0000-000000000004', :'circle_id', 'member@example.test', '00000000-0000-0000-0000-000000000001');
 delete from public.circle_members where circle_id = :'circle_id' and user_id = '00000000-0000-0000-0000-000000000002';
 do $$
 begin
@@ -124,5 +126,14 @@ begin
   if exists (select 1 from public.event_contributions) or exists (select 1 from storage.objects) then
     raise exception 'Removed member retained access';
   end if;
+  if exists (select 1 from public.pending_circle_invitations()) then
+    raise exception 'Removed member retained a pending invitation';
+  end if;
+  begin
+    perform public.accept_circle_invitation('10000000-0000-0000-0000-000000000004');
+    raise exception 'Removed member reused an old invitation';
+  exception when others then
+    if sqlerrm = 'Removed member reused an old invitation' then raise; end if;
+  end;
 end $$;
 rollback;

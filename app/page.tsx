@@ -82,7 +82,8 @@ function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(databaseName, 1);
     request.onupgradeneeded = () => {
-      request.result.createObjectStore("memories", { keyPath: "id" });
+      const store = request.result.createObjectStore("memories", { keyPath: "id" });
+      for (const memory of starterMemories) store.put(memory);
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error ?? new Error("Could not open local memory storage."));
@@ -92,14 +93,15 @@ function openDatabase(): Promise<IDBDatabase> {
 async function removeMemory(id: string): Promise<void> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const request = db.transaction("memories", "readwrite").objectStore("memories").delete(id);
-    request.onsuccess = () => {
+    const transaction = db.transaction("memories", "readwrite");
+    transaction.objectStore("memories").delete(id);
+    transaction.oncomplete = () => {
       db.close();
       resolve();
     };
-    request.onerror = () => {
+    transaction.onabort = () => {
       db.close();
-      reject(request.error ?? new Error("Could not delete this memory."));
+      reject(transaction.error ?? new Error("Could not delete this memory."));
     };
   });
 }
@@ -122,14 +124,15 @@ async function readMemories(): Promise<Memory[]> {
 async function writeMemory(memory: Memory): Promise<void> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const request = db.transaction("memories", "readwrite").objectStore("memories").put(memory);
-    request.onsuccess = () => {
+    const transaction = db.transaction("memories", "readwrite");
+    transaction.objectStore("memories").put(memory);
+    transaction.oncomplete = () => {
       db.close();
       resolve();
     };
-    request.onerror = () => {
+    transaction.onabort = () => {
       db.close();
-      reject(request.error ?? new Error("Could not save your memory."));
+      reject(transaction.error ?? new Error("Could not save your memory."));
     };
   });
 }
@@ -277,6 +280,7 @@ export default function Home() {
   const [selectedMemory, setSelectedMemory] = useState<Memory | null>(null);
   const [formError, setFormError] = useState("");
   const [storageError, setStorageError] = useState("");
+  const [storageReady, setStorageReady] = useState(false);
   const [saving, setSaving] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [form, setForm] = useState({
@@ -292,12 +296,11 @@ export default function Home() {
   useEffect(() => {
     let active = true;
     readMemories()
-      .then(async (saved) => {
-        if (saved.length === 0) {
-          await Promise.all(starterMemories.map(writeMemory));
-          saved = starterMemories;
+      .then((saved) => {
+        if (active) {
+          setMemories(saved.sort((a, b) => b.date.localeCompare(a.date)));
+          setStorageReady(true);
         }
-        if (active) setMemories(saved.sort((a, b) => b.date.localeCompare(a.date)));
       })
       .catch(() => {
         if (active) setStorageError("Your browser could not open local storage. Try another browser or enable site storage.");
@@ -415,7 +418,7 @@ export default function Home() {
           <div className="topbar-actions">
             <span className="local-badge"><span /> LOCAL PREVIEW</span>
             <Link href="/social" className="social-top-link">Memory circles</Link>
-            <button className="export-button" onClick={exportArchive} type="button">Export archive <Icon name="arrow" size={15} /></button>
+            <button className="export-button" onClick={exportArchive} type="button" disabled={!storageReady} title="Exports text and details only; attachments are not included.">Export text &amp; details <Icon name="arrow" size={15} /></button>
             <button className="icon-button" aria-label="Search memories" onClick={() => document.getElementById("memory-search")?.focus()} type="button"><Icon name="search" /></button>
             <button className="top-add" onClick={() => setShowAdd(true)} aria-label="Add memory" type="button"><Icon name="plus" size={17} /><span>Add memory</span></button>
           </div>
@@ -425,7 +428,7 @@ export default function Home() {
           {storageError && <div className="storage-warning" role="alert">{storageError}</div>}
           <ParticleShowcase />
 
-          <div className="archive-heading"><p className="eyebrow">YOUR PRIVATE SPACE</p><h2>Your memories, right here.</h2><p>Explore the archive that lives on this device.</p></div>
+          <div className="archive-heading"><p className="eyebrow">YOUR PRIVATE SPACE</p><h2>Your memories, right here.</h2><p>This archive lives on this device. Exports include text and details, not attachments.</p></div>
           <nav className="main-nav" aria-label="Main navigation">
             {navItems.map((item) => (
               <button key={item.id} className={`nav-link ${activeTab === item.id ? "active" : ""}`} aria-current={activeTab === item.id ? "page" : undefined} onClick={() => { setActiveTab(item.id); setQuery(""); }} type="button">

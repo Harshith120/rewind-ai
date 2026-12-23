@@ -269,18 +269,38 @@ export default function SocialPage() {
   const deleteContribution = (entry: Contribution) => {
     if (!supabase || !window.confirm("Delete your perspective from this circle?")) return;
     void run(async () => {
-      const { error: resultError } = await supabase.from("event_contributions").delete().eq("id", entry.id).select("id").single();
-      if (resultError) throw resultError;
-      setSelected([]); setReconstruction(null);
       if (entry.media_path) {
         const { error: cleanupError } = await supabase.storage.from("circle-media").remove([entry.media_path]);
-        if (cleanupError) {
-          await refreshContributions(eventId);
-          throw new Error("Your perspective was deleted, but its attachment could not be removed. Contact support.");
-        }
+        if (cleanupError) throw new Error("The attachment could not be deleted. Your perspective is still available; please retry.");
       }
+      const { error: resultError } = await supabase.from("event_contributions").delete().eq("id", entry.id).select("id").single();
+      if (resultError) {
+        if (entry.media_path) throw new Error("The attachment was deleted, but the perspective could not be deleted. Please retry.");
+        throw resultError;
+      }
+      setSelected([]); setReconstruction(null);
       await refreshContributions(eventId);
       setNotice("Your perspective was deleted.");
+    });
+  };
+
+  const deleteAccount = () => {
+    if (!supabase || window.prompt("Delete your account and its shared contributions and attachments? Events remain without your account as creator, and other members' content may still mention you. Owners must resolve their circles first. Your private archive on this device is not deleted. Type DELETE to continue.") !== "DELETE") return;
+    void run(async () => {
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const response = await fetch("/api/social/delete-account", { method: "POST" });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error);
+        if (result.complete === true) {
+          const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
+          setUser(null);
+          if (signOutError) throw new Error("Your account was deleted, but local sign-out failed. Contact the administrator; your private archive is still on this device.");
+          setNotice("Your account and shared contributions were deleted. Your private archive remains on this device.");
+          return;
+        }
+        if (result.complete !== false) throw new Error("The deletion service returned an unexpected response. Please retry.");
+      }
+      throw new Error("Deletion is still in progress. Please retry to continue.");
     });
   };
 
@@ -315,7 +335,7 @@ export default function SocialPage() {
           <section className="social-panel social-login"><h2>Come on in.</h2><p>Sign in with an email link to access your circles. Your private archive stays on this device.</p><form onSubmit={signIn} className="social-inline"><label className="sr-only" htmlFor="social-email">Email address</label><input id="social-email" type="email" placeholder="Your email address" value={email} onChange={(event) => setEmail(event.target.value)} required /><button className="primary-button" disabled={busy}>Send sign-in link</button></form></section>
         ) : (
           <>
-            <div className="social-account"><span>Signed in as {user.email}</span><button className="text-button" disabled={busy} onClick={() => void run(async () => { const { error: signOutError } = await supabase.auth.signOut(); if (signOutError) throw signOutError; })}>Sign out</button></div>
+            <div className="social-account"><span>Signed in as {user.email}</span><button className="text-button" disabled={busy} onClick={() => void run(async () => { const { error: signOutError } = await supabase.auth.signOut(); if (signOutError) throw signOutError; })}>Sign out</button><button className="text-button" disabled={busy} onClick={deleteAccount}>Delete account</button></div>
             {invitations.length > 0 && <section className="social-panel"><h2>Your invitations</h2><p>Invitations are only available to the verified email address they were sent to.</p>{invitations.map((item) => <div className="social-list-row" key={item.id}><span>{item.circle_name} · expires {new Date(item.expires_at).toLocaleDateString()}</span><button className="social-secondary" disabled={busy} onClick={() => acceptInvite(item.id)}>Join circle</button></div>)}</section>}
             <section className="social-panel"><div className="social-section-head"><div><p className="eyebrow">01 / YOUR PEOPLE</p><h2>Memory circles.</h2><p>Only circle members can see what is shared here.</p></div></div><form className="social-inline" onSubmit={createCircle}><label className="sr-only" htmlFor="circle-name">New circle name</label><input id="circle-name" placeholder="Name your circle" value={circleName} onChange={(event) => setCircleName(event.target.value)} maxLength={100} required /><button className="primary-button" disabled={busy}>Create circle</button></form>
               <div className="social-pills">{circles.map((item) => <button key={item.id} className={`scene-button ${circleId === item.id ? "active" : ""}`} disabled={busy} onClick={() => setCircleId(item.id)} aria-pressed={circleId === item.id}>{item.name}</button>)}</div>
