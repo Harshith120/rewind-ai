@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import "@fontsource-variable/bodoni-moda/wght.css";
-import "@fontsource-variable/bodoni-moda/wght-italic.css";
-import "@fontsource-variable/plus-jakarta-sans/wght.css";
+import "@fontsource-variable/fraunces/wght.css";
+import "@fontsource-variable/fraunces/wght-italic.css";
+import "@fontsource-variable/dm-sans/wght.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -16,7 +16,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" data-scroll-behavior="smooth">
       <body>{children}</body>
     </html>
   );

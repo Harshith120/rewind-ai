@@ -3,12 +3,12 @@
 import { ChangeEvent, PointerEvent, useEffect, useRef, useState } from "react";
 
 const scenes = [
-  { name: "Your Life", description: "Every chapter, connected by the moments in between.", colors: ["#ffd08a", "#ff806e"] },
-  { name: "Ask Your Memories", description: "Imagine finding a moment with just a few words.", colors: ["#a6f8ff", "#42a9ff"] },
-  { name: "Memory Cinema", description: "A little glimpse of your stories in motion.", colors: ["#ff806e", "#ffcf70"] },
-  { name: "Time Machine", description: "A way back to the moments you want to revisit.", colors: ["#d9a5ff", "#6dbfff"] },
-  { name: "Memory Circles", description: "The people and moments that bring us together.", colors: ["#ff99d1", "#ffc9a9"] },
-  { name: "Life Stories", description: "All the little pieces, becoming something bigger.", colors: ["#ffe195", "#91eee3"] },
+  { name: "Your Life", description: "Every chapter, connected by the moments in between.", colors: ["#ffcf80", "#bf6236"] },
+  { name: "Ask Your Memories", description: "Imagine finding a moment with just a few words.", colors: ["#ffe2a1", "#c87942"] },
+  { name: "Memory Cinema", description: "A little glimpse of your stories in motion.", colors: ["#ff9b59", "#f0ca82"] },
+  { name: "Time Machine", description: "A way back to the moments you want to revisit.", colors: ["#e6ad71", "#9d5436"] },
+  { name: "Memory Circles", description: "The people and moments that bring us together.", colors: ["#f3bb84", "#d78262"] },
+  { name: "Life Stories", description: "All the little pieces, becoming something bigger.", colors: ["#ffdf9a", "#a96f43"] },
 ] as const;
 
 const width = 600;
@@ -89,9 +89,9 @@ function drawScene(ctx: CanvasRenderingContext2D, index: number) {
 
 function drawSample(ctx: CanvasRenderingContext2D) {
   const sky = ctx.createLinearGradient(0, 40, 0, 320);
-  sky.addColorStop(0, "#593e83");
-  sky.addColorStop(0.52, "#f18e78");
-  sky.addColorStop(1, "#403f75");
+  sky.addColorStop(0, "#70402d");
+  sky.addColorStop(0.52, "#f0a267");
+  sky.addColorStop(1, "#54392f");
   ctx.fillStyle = sky;
   ctx.fillRect(85, 40, 430, 280);
   ctx.fillStyle = "#ffdb9a";
@@ -234,7 +234,7 @@ export default function ParticleShowcase() {
     const render = () => {
       ctx.clearRect(0, 0, width, height);
       for (const star of stars) {
-        ctx.fillStyle = `rgba(224, 192, 255, ${star.alpha})`;
+        ctx.fillStyle = `rgba(255, 202, 132, ${star.alpha})`;
         ctx.fillRect(star.x, star.y, star.size, star.size);
       }
       if (picture.kind !== "scene") {
@@ -350,13 +350,13 @@ export default function ParticleShowcase() {
   const description = picture.kind === "scene" ? scenes[picture.index].description : picture.kind === "sample" ? "A little sunset, made of light." : "A moment, made of light. Your photo stays on this device.";
 
   return (
-    <section className="showcase" aria-label="Living memory interactive preview">
+    <section className="showcase" id="living-memory" aria-label="Living memory interactive preview">
       <div className="showcase-hero">
         <div className="showcase-copy">
           <p className="eyebrow"><span className="eyebrow-star">✳</span> A LITTLE UNIVERSE OF YOU</p>
           <h1>Some moments<br /><span>never leave us.</span></h1>
           <p className="showcase-description">{description}</p>
-          <p className="showcase-note">An interactive glimpse of what memories could become.</p>
+          <p className="showcase-note">Memories, in motion.</p>
         </div>
         <div className="particle-stage">
           <canvas
@@ -371,7 +371,7 @@ export default function ParticleShowcase() {
             onPointerCancel={() => { pointer.current = null; }}
             onPointerLeave={() => { pointer.current = null; }}
           />
-          <span className="particle-caption">{reducedMotion ? "STILL PREVIEW · REDUCED MOTION" : "MOVE THROUGH THE MEMORY ✳"}</span>
+          <span className="particle-caption">{reducedMotion ? "STILL PREVIEW · REDUCED MOTION" : "EXPLORE YOUR MEMORIES ✳"}</span>
         </div>
       </div>
       <div className="scene-controls" role="group" aria-label="Choose a particle scene">

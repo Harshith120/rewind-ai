@@ -285,7 +285,7 @@ export default function SocialPage() {
   };
 
   const deleteAccount = () => {
-    if (!supabase || window.prompt("Delete your account and its shared contributions and attachments? Events remain without your account as creator, and other members' content may still mention you. Owners must resolve their circles first. Your private archive on this device is not deleted. Type DELETE to continue.") !== "DELETE") return;
+    if (!supabase || window.prompt("Delete your account, its cloud private archive and attachments, and shared contributions and attachments? Any unsynced archive copies on this device will remain. Events remain without your account as creator, and other members' content may still mention you. Owners must resolve their circles first. Type DELETE to continue.") !== "DELETE") return;
     void run(async () => {
       for (let attempt = 0; attempt < 10; attempt++) {
         const response = await fetch("/api/social/delete-account", { method: "POST" });
@@ -294,8 +294,8 @@ export default function SocialPage() {
         if (result.complete === true) {
           const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
           setUser(null);
-          if (signOutError) throw new Error("Your account was deleted, but local sign-out failed. Contact the administrator; your private archive is still on this device.");
-          setNotice("Your account and shared contributions were deleted. Your private archive remains on this device.");
+          if (signOutError) throw new Error("Your account and cloud private archive were deleted, but local sign-out failed. Unsynced archive copies on this device remain. Contact the administrator.");
+          setNotice("Your account, cloud archive and attachments, and shared contributions were deleted. Unsynced archive copies on this device remain.");
           return;
         }
         if (result.complete !== false) throw new Error("The deletion service returned an unexpected response. Please retry.");
@@ -332,7 +332,7 @@ export default function SocialPage() {
         {error && <p className="social-alert" role="alert">{error}</p>}
         {notice && <p className="social-notice" role="status">{notice}</p>}
         {!supabase ? <p className="social-alert">Shared circles are not configured. Your private archive is still available.</p> : !ready ? <p>Loading your space…</p> : !user ? (
-          <section className="social-panel social-login"><h2>Come on in.</h2><p>Sign in with an email link to access your circles. Your private archive stays on this device.</p><form onSubmit={signIn} className="social-inline"><label className="sr-only" htmlFor="social-email">Email address</label><input id="social-email" type="email" placeholder="Your email address" value={email} onChange={(event) => setEmail(event.target.value)} required /><button className="primary-button" disabled={busy}>Send sign-in link</button></form></section>
+          <section className="social-panel social-login"><h2>Come on in.</h2><p>Sign in with an email link to access your circles and private cloud archive.</p><form onSubmit={signIn} className="social-inline"><label className="sr-only" htmlFor="social-email">Email address</label><input id="social-email" type="email" placeholder="Your email address" value={email} onChange={(event) => setEmail(event.target.value)} required /><button className="primary-button" disabled={busy}>Send sign-in link</button></form></section>
         ) : (
           <>
             <div className="social-account"><span>Signed in as {user.email}</span><button className="text-button" disabled={busy} onClick={() => void run(async () => { const { error: signOutError } = await supabase.auth.signOut(); if (signOutError) throw signOutError; })}>Sign out</button><button className="text-button" disabled={busy} onClick={deleteAccount}>Delete account</button></div>

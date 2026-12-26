@@ -1,30 +1,29 @@
 "use client";
 
-import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, SyntheticEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import ParticleShowcase from "./ParticleShowcase";
+import WaitlistForm from "./WaitlistForm";
+import { browserSupabase } from "./lib/supabase-browser";
+import {
+  deletePrivateMemory,
+  loadPrivateMemories,
+  savePrivateMemory,
+  type PrivateMemory,
+} from "./lib/private-memories";
 
-type Memory = {
-  id: string;
-  title: string;
-  story: string;
-  date: string;
-  people: string[];
-  place: string;
-  kind: string;
-  createdAt: number;
-  media?: Blob;
-  mediaType?: string;
-  mediaName?: string;
-};
-
-type ChatMessage = {
-  role: "assistant" | "user";
-  text: string;
-  matches?: Memory[];
-};
+type Memory = PrivateMemory;
 
 const databaseName = "rewind-local";
+const allowedMemoryMediaTypes = [
+  "application/pdf", "text/plain", "text/markdown",
+];
+const isAllowedMemoryFile = (type: string) =>
+  allowedMemoryMediaTypes.includes(type) ||
+  type.startsWith("image/") ||
+  type.startsWith("video/") ||
+  type.startsWith("audio/");
 const starterMemories: Memory[] = [
   {
     id: "starter-1",
@@ -90,7 +89,7 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
-async function removeMemory(id: string): Promise<void> {
+async function removeLocalMemory(id: string): Promise<void> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction("memories", "readwrite");
@@ -121,22 +120,6 @@ async function readMemories(): Promise<Memory[]> {
   });
 }
 
-async function writeMemory(memory: Memory): Promise<void> {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction("memories", "readwrite");
-    transaction.objectStore("memories").put(memory);
-    transaction.oncomplete = () => {
-      db.close();
-      resolve();
-    };
-    transaction.onabort = () => {
-      db.close();
-      reject(transaction.error ?? new Error("Could not save your memory."));
-    };
-  });
-}
-
 function formatDate(date: string, options: Intl.DateTimeFormatOptions = {}) {
   if (!date) return "Date not set";
   const parsed = new Date(`${date}T12:00:00`);
@@ -147,36 +130,6 @@ function formatDate(date: string, options: Intl.DateTimeFormatOptions = {}) {
     year: "numeric",
     ...options,
   });
-}
-
-function getMatches(question: string, memories: Memory[]) {
-  const words = question.toLowerCase().match(/[a-z0-9']+/g) ?? [];
-  const stopWords = new Set([
-    "a", "about", "and", "are", "can", "did", "do", "find", "for", "from",
-    "have", "i", "in", "is", "me", "my", "of", "on", "our", "please", "tell",
-    "that", "the", "there", "to", "was", "what", "when", "where", "who", "with",
-  ]);
-  const terms = words.filter((word) => word.length > 1 && !stopWords.has(word));
-
-  return memories
-    .map((memory) => {
-      const searchable = [
-        memory.title,
-        memory.story,
-        memory.place,
-        memory.people.join(" "),
-        memory.kind,
-        formatDate(memory.date),
-      ]
-        .join(" ")
-        .toLowerCase();
-      const score = terms.reduce((total, term) => total + (searchable.includes(term) ? 1 : 0), 0);
-      return { memory, score };
-    })
-    .filter((entry) => entry.score > 0)
-    .sort((a, b) => b.score - a.score || b.memory.date.localeCompare(a.memory.date))
-    .slice(0, 3)
-    .map((entry) => entry.memory);
 }
 
 function getRelated(memory: Memory, memories: Memory[]) {
@@ -208,7 +161,6 @@ function Icon({ name, size = 20 }: { name: string; size?: number }) {
     home: <><path d="m3 10 9-7 9 7" /><path d="M5 9v11h14V9M9 20v-6h6v6" /></>,
     timeline: <><path d="M4 5h16M4 12h10M4 19h16" /><circle cx="18" cy="12" r="2" /></>,
     memories: <><rect x="4" y="4" width="16" height="16" rx="3" /><path d="m4 15 5-5 4 4 3-3 4 4" /><circle cx="9" cy="8" r="1" /></>,
-    search: <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.5 4.5" /></>,
     plus: <><path d="M12 5v14M5 12h14" /></>,
     upload: <><path d="M12 16V4m-5 5 5-5 5 5" /><path d="M4 16v4h16v-4" /></>,
     close: <><path d="m6 6 12 12M18 6 6 18" /></>,
@@ -236,9 +188,15 @@ function MemoryCard({
   allMemories: Memory[];
   onSelect: (memory: Memory) => void;
 }) {
-  const [mediaUrl, setMediaUrl] = useState("");
+  const [mediaUrl, setMediaUrl] = useState(
+    memory.mediaType?.startsWith("image/") ? memory.mediaUrl ?? "" : "",
+  );
 
   useEffect(() => {
+    if (memory.mediaUrl && memory.mediaType?.startsWith("image/")) {
+      setMediaUrl(memory.mediaUrl);
+      return;
+    }
     if (!memory.media || !memory.mediaType?.startsWith("image/")) return;
     const url = URL.createObjectURL(memory.media);
     setMediaUrl(url);
@@ -271,17 +229,18 @@ function MemoryCard({
 }
 
 export default function Home() {
+  const router = useRouter();
+  const [authStatus, setAuthStatus] = useState<"loading" | "signed-in" | "signed-out">("loading");
+  const [accountUserId, setAccountUserId] = useState("");
   const [memories, setMemories] = useState<Memory[]>([]);
   const [activeTab, setActiveTab] = useState("home");
-  const [query, setQuery] = useState("");
-  const [question, setQuestion] = useState("");
-  const [chat, setChat] = useState<ChatMessage[]>([]);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [selectedMemory, setSelectedMemory] = useState<Memory | null>(null);
   const [formError, setFormError] = useState("");
   const [storageError, setStorageError] = useState("");
-  const [storageReady, setStorageReady] = useState(false);
   const [saving, setSaving] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [form, setForm] = useState({
     title: "",
@@ -294,29 +253,104 @@ export default function Home() {
   });
 
   useEffect(() => {
+    if (!menuOpen) return;
+    const closeOnOutsideClick = (event: MouseEvent) => {
+      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) setMenuOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("mousedown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [menuOpen]);
+
+  useEffect(() => {
     let active = true;
-    readMemories()
-      .then((saved) => {
+    try {
+      const supabase = browserSupabase();
+      const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
         if (active) {
-          setMemories(saved.sort((a, b) => b.date.localeCompare(a.date)));
-          setStorageReady(true);
+          setAccountUserId(session?.user.id ?? "");
+          setAuthStatus(session ? "signed-in" : "signed-out");
         }
-      })
-      .catch(() => {
-        if (active) setStorageError("Your browser could not open local storage. Try another browser or enable site storage.");
       });
+      void supabase.auth.getSession()
+        .then(({ data, error }) => {
+          if (active) {
+            const session = error ? null : data.session;
+            setAccountUserId(session?.user.id ?? "");
+            setAuthStatus(session ? "signed-in" : "signed-out");
+          }
+        })
+        .catch(() => {
+          if (active) {
+            setAccountUserId("");
+            setAuthStatus("signed-out");
+          }
+        });
+      return () => {
+        active = false;
+        subscription.unsubscribe();
+      };
+    } catch {
+      setAccountUserId("");
+      setAuthStatus("signed-out");
+      return () => { active = false; };
+    }
+  }, []);
+
+  const redirectForFeature = (event: SyntheticEvent<HTMLElement>) => {
+    if (authStatus === "signed-in") return;
+    const target = event.target;
+    if (!(target instanceof Element) || target.closest("#waitlist, .page-footer, .brand, .top-menu-toggle")) return;
+    const control = target.closest("button, a, input, textarea, select, form, [role='button']");
+    if (!control) return;
+    if (control instanceof HTMLAnchorElement) {
+      const href = control.getAttribute("href") ?? "";
+      if (href === "#waitlist" || href.startsWith("/auth") || href === "/privacy" || href === "/terms" || href.startsWith("https://") || href.startsWith("mailto:")) return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    router.push(`/auth?mode=signup&next=${encodeURIComponent(window.location.pathname)}`);
+  };
+
+  useEffect(() => {
+    if (authStatus !== "signed-in" || !accountUserId) {
+      setMemories([]);
+      return;
+    }
+    let active = true;
+    setMemories([]);
+    setStorageError("");
+    const supabase = browserSupabase();
+    void (async () => {
+      try {
+        const localMemories = await readMemories();
+        for (const memory of localMemories) {
+          await savePrivateMemory(supabase, accountUserId, memory);
+          await removeLocalMemory(memory.id);
+        }
+      } catch {
+        if (active) setStorageError("Some memories could not sync to your private account yet. Their browser copies have been kept; reconnect and refresh to retry.");
+      }
+
+      try {
+        const saved = await loadPrivateMemories(supabase, accountUserId);
+        if (active) setMemories(saved);
+      } catch {
+        if (active) setStorageError("We couldn't load your private Supabase archive. Check your connection and account settings, then refresh.");
+      }
+    })();
     return () => {
       active = false;
     };
-  }, []);
+  }, [accountUserId, authStatus]);
 
-  const visibleMemories = useMemo(() => {
-    const filtered = memories.filter((memory) => {
-      const search = query.toLowerCase().trim();
-      return !search || `${memory.title} ${memory.story} ${memory.people.join(" ")} ${memory.place} ${memory.kind}`.toLowerCase().includes(search);
-    });
-    return activeTab === "timeline" ? filtered : filtered;
-  }, [activeTab, memories, query]);
+  const visibleMemories = memories;
 
   const addMemory = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -325,8 +359,8 @@ export default function Home() {
       setFormError("Add a title and a few words about this memory.");
       return;
     }
-    if (form.file && form.file.size > 25 * 1024 * 1024) {
-      setFormError("Choose a file smaller than 25 MB for this local preview.");
+    if (form.file && (form.file.size > 25 * 1024 * 1024 || !isAllowedMemoryFile(form.file.type))) {
+      setFormError("Choose a supported photo, video, audio, text, or PDF file smaller than 25 MB.");
       return;
     }
     setSaving(true);
@@ -347,54 +381,27 @@ export default function Home() {
       ...(form.file ? { media: form.file, mediaType: form.file.type, mediaName: form.file.name } : {}),
     };
     try {
-      await writeMemory(memory);
-      setMemories((current) => [memory, ...current].sort((a, b) => b.date.localeCompare(a.date)));
+      if (!accountUserId) throw new Error("Sign in to save memories to your private archive.");
+      const saved = await savePrivateMemory(browserSupabase(), accountUserId, memory);
+      setMemories((current) => [saved, ...current].sort((a, b) => b.date.localeCompare(a.date)));
       setForm({ title: "", story: "", date: new Date().toISOString().slice(0, 10), people: "", place: "", kind: "Moment", file: null });
       setShowAdd(false);
     } catch {
-      setFormError("We couldn't save that memory in this browser. Check available storage and try again.");
+      setFormError("We couldn't save that memory to your Supabase archive. Check your connection and try again.");
     } finally {
       setSaving(false);
     }
   };
 
-  const askMemory = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const text = question.trim();
-    if (!text) return;
-    const matches = getMatches(text, memories);
-    setChat((current) => [
-      ...current,
-      { role: "user", text },
-      {
-        role: "assistant",
-        text: matches.length
-          ? `I found ${matches.length === 1 ? "a memory" : `${matches.length} memories`} that mention this. Here’s what your archive says:`
-          : "I couldn't find that in the memories saved here yet. Try another name, place, or detail—or add a memory to your archive.",
-        matches,
-      },
-    ]);
-    setQuestion("");
-  };
-
-  const exportArchive = () => {
-    const exportable = memories.map(({ media: _media, ...memory }) => memory);
-    const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), memories: exportable }, null, 2)], { type: "application/json" });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = "rewind-memories.json";
-    link.click();
-    URL.revokeObjectURL(link.href);
-  };
-
   const deleteSelectedMemory = async () => {
     if (!selectedMemory) return;
     try {
-      await removeMemory(selectedMemory.id);
+      if (!accountUserId) throw new Error("Sign in to manage your private archive.");
+      await deletePrivateMemory(browserSupabase(), accountUserId, selectedMemory);
       setMemories((current) => current.filter((memory) => memory.id !== selectedMemory.id));
       setSelectedMemory(null);
     } catch {
-      setStorageError("We couldn't delete that memory from this browser. Please try again.");
+      setStorageError("We couldn't delete that memory and its attachment from Supabase. Please try again.");
     }
   };
 
@@ -408,19 +415,65 @@ export default function Home() {
     }));
   };
 
+  const startSampleMemory = () => {
+    setFormError("");
+    setForm({
+      title: "Grandma’s apple pie",
+      story: "The kitchen smelled like cinnamon, the windows were open, and Grandma taught me her apple pie recipe from memory.",
+      date: "2019-10-12",
+      people: "Grandma",
+      place: "Portland, Oregon",
+      kind: "Story",
+      file: null,
+    });
+    setShowAdd(true);
+  };
+
+  const openTimelineSample = () => {
+    setActiveTab("timeline");
+    document.getElementById("moments-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   return (
     <main className="app-shell">
-      <section className="main-panel">
+      <section className="main-panel" onClickCapture={redirectForFeature} onSubmitCapture={redirectForFeature}>
         <header className="topbar">
-          <a className="brand" href="#" onClick={() => { setActiveTab("home"); setQuery(""); }}>
-            <span className="brand-name">Rewind AI<span className="brand-period">.</span></span>
+          <a className="brand" href="#" onClick={() => { setActiveTab("home"); }}>
+            <img className="brand-logo" src="/rewind-profile.png" alt="" />
+            <span className="brand-name">Rewind <span>AI</span></span>
           </a>
           <div className="topbar-actions">
-            <span className="local-badge"><span /> LOCAL PREVIEW</span>
-            <Link href="/social" className="social-top-link">Memory circles</Link>
-            <button className="export-button" onClick={exportArchive} type="button" disabled={!storageReady} title="Exports text and details only; attachments are not included.">Export text &amp; details <Icon name="arrow" size={15} /></button>
-            <button className="icon-button" aria-label="Search memories" onClick={() => document.getElementById("memory-search")?.focus()} type="button"><Icon name="search" /></button>
-            <button className="top-add" onClick={() => setShowAdd(true)} aria-label="Add memory" type="button"><Icon name="plus" size={17} /><span>Add memory</span></button>
+            <div className="top-menu" ref={menuRef}>
+              <button
+                className="top-menu-toggle"
+                type="button"
+                aria-expanded={menuOpen}
+                aria-controls="header-menu"
+                onClick={() => setMenuOpen((open) => !open)}
+              >
+                <span>Menu</span><span className={`menu-chevron${menuOpen ? " is-open" : ""}`} aria-hidden="true">⌄</span>
+              </button>
+              {menuOpen && (
+                <div className="menu-dropdown" id="header-menu">
+                  <span className="local-badge"><span /> {authStatus === "signed-in" ? "PRIVATE ARCHIVE" : "EARLY ACCESS"}</span>
+                  <div className="menu-divider" />
+                  {navItems.map((item) => (
+                    <button
+                      key={item.id}
+                      className={`menu-item${activeTab === item.id ? " active" : ""}`}
+                      type="button"
+                      onClick={() => { setActiveTab(item.id); setMenuOpen(false); }}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                  <Link href="/social" className="menu-item" onClick={() => setMenuOpen(false)}>Memory circles</Link>
+                  <Link href="/auth?mode=signin" className="menu-item" onClick={() => setMenuOpen(false)}>Sign in</Link>
+                  <button className="menu-item" type="button" onClick={() => { setShowAdd(true); setMenuOpen(false); }}>Add a memory</button>
+                </div>
+              )}
+            </div>
+            <Link href="#waitlist" className="top-add top-waitlist">Join the waitlist</Link>
           </div>
         </header>
 
@@ -428,58 +481,85 @@ export default function Home() {
           {storageError && <div className="storage-warning" role="alert">{storageError}</div>}
           <ParticleShowcase />
 
-          <div className="archive-heading"><p className="eyebrow">YOUR PRIVATE SPACE</p><h2>Your memories, right here.</h2><p>This archive lives on this device. Exports include text and details, not attachments.</p></div>
+          <section className="feature-tour" aria-labelledby="feature-tour-heading">
+            <div className="feature-tour-heading">
+              <div>
+                <p className="eyebrow">MADE FOR THE MOMENTS THAT MATTER</p>
+                <h2 id="feature-tour-heading">A home for your <em>whole story.</em></h2>
+              </div>
+              <p>Capture the little details, keep them close, and find your way back when it matters.</p>
+            </div>
+            <div className="feature-grid">
+              <article className="feature-card">
+                <div className="feature-card-top"><span>01 / CAPTURE</span><span className="feature-card-icon">＋</span></div>
+                <h3>Save the small things.</h3>
+                <div className="feature-demo capture-demo" aria-hidden="true">
+                  <span>OCT 12 · PORTLAND</span>
+                  <strong>Grandma’s apple pie</strong>
+                  <small>cinnamon · open windows · one old recipe</small>
+                </div>
+                <button className="feature-action" onClick={startSampleMemory} type="button">Try a sample memory <Icon name="arrow" size={15} /></button>
+              </article>
+
+              <article className="feature-card">
+                <div className="feature-card-top"><span>02 / ORGANIZE</span><span className="feature-card-icon"><Icon name="timeline" size={18} /></span></div>
+                <h3>See how it all connects.</h3>
+                <div className="feature-demo timeline-demo" aria-hidden="true">
+                  <span><i /> <b>2023</b> A toast to new beginnings</span>
+                  <span><i /> <b>2021</b> Somewhere above the clouds</span>
+                  <span><i /> <b>2019</b> The little blue house</span>
+                </div>
+                <button className="feature-action" onClick={openTimelineSample} type="button">Explore your timeline <Icon name="arrow" size={15} /></button>
+              </article>
+
+              <article className="feature-card">
+                <div className="feature-card-top"><span>03 / REDISCOVER</span><span className="feature-card-icon"><Icon name="sparkles" size={18} /></span></div>
+                <h3>Ask for the moment.</h3>
+                <div className="feature-demo rediscover-demo" aria-hidden="true">
+                  <small>ASK YOUR MEMORIES</small>
+                  <p>“What did Grandma teach me?”</p>
+                  <span>✳ A little apple pie story, found.</span>
+                </div>
+                <button className="feature-action" onClick={() => document.getElementById("moments-section")?.scrollIntoView({ behavior: "smooth", block: "start" })} type="button">Explore your memories <Icon name="arrow" size={15} /></button>
+              </article>
+
+              <article className="feature-card">
+                <div className="feature-card-top"><span>04 / RELIVE</span><span className="feature-card-icon"><Icon name="sparkles" size={18} /></span></div>
+                <h3>Step back into it.</h3>
+                <div className="feature-demo relive-demo" aria-hidden="true">
+                  <span className="relive-frame relive-frame-back" />
+                  <span className="relive-frame relive-frame-front"><i>▶</i></span>
+                  <small>MEMORIES, IN MOTION</small>
+                </div>
+                <button className="feature-action" onClick={() => document.getElementById("living-memory")?.scrollIntoView({ behavior: "smooth", block: "center" })} type="button">Explore the living preview <Icon name="arrow" size={15} /></button>
+              </article>
+            </div>
+
+            <div className="feature-share">
+              <span className="share-avatars" aria-hidden="true"><i>Y</i><i>M</i><i>G</i></span>
+              <div><p className="eyebrow">05 / SHARE THE STORY</p><h3>Some memories are better told together.</h3><p>Invite your people into a private circle and remember every side of the moment.</p></div>
+              <Link className="feature-action" href="/social">Explore Memory Circles <Icon name="arrow" size={15} /></Link>
+            </div>
+          </section>
+
+          <WaitlistForm />
+
+          <div className="archive-heading" id="archive-heading"><p className="eyebrow">YOUR PRIVATE SPACE</p><h2>Your memories, right here.</h2><p>{authStatus === "signed-in" ? "Your private archive syncs securely to your Rewind account across your devices." : "Sign in to open your private Rewind archive and keep your memories synced across devices."}</p></div>
           <nav className="main-nav" aria-label="Main navigation">
             {navItems.map((item) => (
-              <button key={item.id} className={`nav-link ${activeTab === item.id ? "active" : ""}`} aria-current={activeTab === item.id ? "page" : undefined} onClick={() => { setActiveTab(item.id); setQuery(""); }} type="button">
+              <button key={item.id} className={`nav-link ${activeTab === item.id ? "active" : ""}`} aria-current={activeTab === item.id ? "page" : undefined} onClick={() => { setActiveTab(item.id); }} type="button">
                 <span>{item.label}</span>{item.id === "memories" && <span className="nav-count">{memories.length}</span>}
               </button>
             ))}
             <button className="nav-link nav-add" onClick={() => setShowAdd(true)} type="button"><Icon name="plus" size={17} /> Add a memory</button>
           </nav>
 
-          <section className="search-panel" aria-label="Ask your memories">
-            <span className="search-sparkle"><Icon name="sparkles" size={19} /></span>
-            <div className="search-intro"><span>THE MEMORY FINDER</span><strong>It&apos;s in here somewhere.</strong></div>
-            <form className="search-form" onSubmit={askMemory}>
-              <label className="sr-only" htmlFor="memory-search">Ask a question about your memories</label>
-              <input id="memory-search" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Search a name, place, or detail..." />
-              <button type="submit" disabled={!question.trim()} aria-label="Search your memories"><Icon name="arrow" size={18} /></button>
-            </form>
-            <span className="search-hint">TRY “MAYA IN CALIFORNIA” ↗</span>
-          </section>
-
-          {chat.length > 0 && (
-            <section className="chat-results" aria-live="polite">
-              {chat.slice(-4).map((message, index) => (
-                <div className={`chat-message ${message.role}`} key={`${message.role}-${index}-${message.text}`}>
-                  <span className="chat-avatar">{message.role === "assistant" ? "✳" : "H"}</span>
-                  <div className="chat-copy">
-                    <strong>{message.role === "assistant" ? "Your memory guide" : "You"}</strong>
-                    <p>{message.text}</p>
-                    {message.matches?.map((memory) => (
-                      <button className="answer-memory" key={memory.id} onClick={() => setSelectedMemory(memory)} type="button">
-                        <span className="answer-date">{formatDate(memory.date, { year: undefined, month: "short", day: "numeric" })}</span>
-                        <strong>{memory.title}</strong><span>{memory.story}</span><Icon name="arrow" size={15} />
-                      </button>
-                    ))}
-                    {message.role === "assistant" && message.matches && <small className="grounding-note">Based only on memories in this device’s archive.</small>}
-                  </div>
-                </div>
-              ))}
-            </section>
-          )}
-
-          <section className="moments-section">
+          <section className="moments-section" id="moments-section">
             <div className="section-heading">
               <div><p className="eyebrow"><span className="eyebrow-star">✳</span> THE GOOD STUFF LIVES HERE</p><h2>{activeTab === "timeline" ? <>A walk down <em>memory lane.</em></> : activeTab === "memories" ? <>The whole <em>collection.</em></> : <>Little moments. <em>Big feelings.</em></>}</h2><p className="section-subtitle">A few pieces of your story, waiting to be revisited.</p></div>
-              <label className="filter-search">
-                <Icon name="search" size={16} />
-                <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a memory" aria-label="Filter memories" />
-              </label>
             </div>
             {visibleMemories.length === 0 ? (
-              <div className="empty-state"><span>✳</span><h3>No moments found just yet.</h3><p>Try another search, or save the first piece of your story.</p><button className="text-button" onClick={() => setShowAdd(true)} type="button">Add your first memory <Icon name="arrow" size={16} /></button></div>
+              <div className="empty-state"><span>✳</span><h3>No moments found just yet.</h3><p>Save the first piece of your story to begin your archive.</p><button className="text-button" onClick={() => setShowAdd(true)} type="button">Add your first memory <Icon name="arrow" size={16} /></button></div>
             ) : activeTab === "timeline" ? (
               <div className="timeline">
                 {visibleMemories.map((memory) => (
@@ -497,7 +577,23 @@ export default function Home() {
             )}
           </section>
 
-          <footer className="page-footer"><span>FOR ALL THE VERSIONS OF YOU. <strong>✳</strong></span><span><span className="footer-dot" /> Your memories stay on this device</span></footer>
+          <footer className="page-footer">
+            <span>FOR ALL THE VERSIONS OF YOU. <strong>✳</strong></span>
+            <nav className="footer-links" aria-label="Footer links">
+              <Link href="/privacy">Privacy</Link>
+              <Link href="/terms">Terms</Link>
+              <a href="https://www.youtube.com/channel/UCChql5gm0LU3ykz8Vn6DACA" aria-label="Rewind AI on YouTube" target="_blank" rel="noopener noreferrer">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="4" /><path d="m10 9 5 3-5 3z" /></svg>
+              </a>
+              <a href="https://www.instagram.com/rewind.ai.official/" aria-label="Rewind AI on Instagram" target="_blank" rel="noopener noreferrer">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><circle className="social-icon-dot" cx="18" cy="6" r="1" /></svg>
+              </a>
+              <a href="https://www.linkedin.com/in/rewind-ai" aria-label="Rewind AI on LinkedIn" target="_blank" rel="noopener noreferrer">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M8 10v7m0-10v.01M12 17v-7m0 3a3 3 0 0 1 6 0v4" /></svg>
+              </a>
+            </nav>
+            <span><span className="footer-dot" /> Your private archive is synced to your account</span>
+          </footer>
         </div>
       </section>
 
@@ -509,18 +605,18 @@ export default function Home() {
               <button className={`upload-zone ${form.file ? "has-file" : ""}`} onClick={() => fileInput.current?.click()} type="button">
                 <span className="upload-icon"><Icon name="upload" size={21} /></span>
                 <strong>{form.file ? form.file.name : "Choose a photo, video, audio, or document"}</strong>
-                <span>{form.file ? "Saved privately on this device" : "Or choose a file · up to 25 MB"}</span>
-                <input ref={fileInput} type="file" accept="image/*,video/*,audio/*,.txt,.md,.pdf" onChange={onFileChange} hidden />
+                <span>{form.file ? "Stored in your private Supabase archive" : "Or choose a supported file · up to 25 MB"}</span>
+                <input ref={fileInput} type="file" accept={`image/*,video/*,audio/*,${allowedMemoryMediaTypes.join(",")}`} onChange={onFileChange} hidden />
               </button>
-              <label className="field-label">Give this moment a name<input autoFocus value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} placeholder="A Sunday worth remembering" /></label>
-              <label className="field-label">Tell the story<textarea value={form.story} onChange={(event) => setForm({ ...form, story: event.target.value })} placeholder="What happened? What would you like to remember?" rows={3} /></label>
+              <label className="field-label">Give this moment a name<input autoFocus maxLength={200} value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} placeholder="A Sunday worth remembering" /></label>
+              <label className="field-label">Tell the story<textarea maxLength={10000} value={form.story} onChange={(event) => setForm({ ...form, story: event.target.value })} placeholder="What happened? What would you like to remember?" rows={3} /></label>
               <div className="form-row">
                 <label className="field-label">When<input required type="date" value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} /></label>
-                <label className="field-label">Where<input value={form.place} onChange={(event) => setForm({ ...form, place: event.target.value })} placeholder="A place or city" /></label>
+                <label className="field-label">Where<input maxLength={200} value={form.place} onChange={(event) => setForm({ ...form, place: event.target.value })} placeholder="A place or city" /></label>
               </div>
               <label className="field-label">Who was there?<input value={form.people} onChange={(event) => setForm({ ...form, people: event.target.value })} placeholder="Names, separated by commas" /></label>
               {formError && <p className="form-error" role="alert">{formError}</p>}
-              <div className="modal-footer"><span><span className="footer-dot" /> Stays on this device</span><button className="primary-button" disabled={saving} type="submit">{saving ? "Saving..." : "Save this memory"} <Icon name="arrow" size={16} /></button></div>
+              <div className="modal-footer"><span><span className="footer-dot" /> Private to your account</span><button className="primary-button" disabled={saving} type="submit">{saving ? "Saving..." : "Save this memory"} <Icon name="arrow" size={16} /></button></div>
             </form>
           </section>
         </div>
@@ -531,8 +627,8 @@ export default function Home() {
           <section className="memory-modal detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-heading">
             <div className="modal-heading"><p className="eyebrow">{selectedMemory.kind.toUpperCase()} · {formatDate(selectedMemory.date)}</p><button className="icon-button" onClick={() => setSelectedMemory(null)} aria-label="Close dialog" type="button"><Icon name="close" /></button></div>
             <h2 id="detail-heading">{selectedMemory.title}</h2>
-            {selectedMemory.media && selectedMemory.mediaType?.startsWith("image/") && <MemoryCard memory={selectedMemory} allMemories={memories} onSelect={() => undefined} />}
-            {selectedMemory.mediaName && <p className="attached-file"><Icon name="memories" size={16} /> {selectedMemory.mediaName} · saved on this device</p>}
+            {selectedMemory.mediaUrl && selectedMemory.mediaType?.startsWith("image/") && <img className="detail-media-preview" src={selectedMemory.mediaUrl} alt={selectedMemory.title} />}
+            {selectedMemory.mediaName && selectedMemory.mediaUrl && <a className="attached-file" href={selectedMemory.mediaUrl} target="_blank" rel="noopener noreferrer"><Icon name="memories" size={16} /> {selectedMemory.mediaName} · open attachment</a>}
             <p className="detail-story">{selectedMemory.story}</p>
             <div className="detail-tags">
               {selectedMemory.place && <span><Icon name="pin" size={15} />{selectedMemory.place}</span>}

@@ -8,6 +8,8 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000011', true);
 select public.create_memory_circle('Deletion test') as circle_id \gset
 select set_config('test.circle_id', :'circle_id', true);
+insert into public.private_memories(user_id, source_id, title, story, memory_date)
+values ('00000000-0000-0000-0000-000000000011', 'owner-private-test', 'Owner memory', 'Owner-only story', '2020-01-01');
 insert into public.circle_invitations(id, circle_id, email, invited_by)
 values ('10000000-0000-0000-0000-000000000011', :'circle_id', 'member-delete@example.test', '00000000-0000-0000-0000-000000000011');
 set local role service_role;
@@ -30,6 +32,16 @@ values ('20000000-0000-0000-0000-000000000011', :'circle_id', '00000000-0000-000
 insert into public.event_contributions(event_id, circle_id, author_id, story, ai_consent)
 values ('20000000-0000-0000-0000-000000000011', :'circle_id', '00000000-0000-0000-0000-000000000012', 'My story', true);
 insert into storage.objects(bucket_id, name) values ('circle-media', :'circle_id' || '/00000000-0000-0000-0000-000000000012/test');
+insert into public.private_memories(user_id, source_id, title, story, memory_date)
+values ('00000000-0000-0000-0000-000000000012', 'memory-delete-test', 'Private memory', 'Private story', '2020-01-02');
+do $$
+begin
+  if (select count(*) from public.private_memories) <> 1 then
+    raise exception 'Private memories were visible across accounts';
+  end if;
+end $$;
+insert into storage.objects(bucket_id, name)
+values ('private-memories', '00000000-0000-0000-0000-000000000012/memory-delete-test/test');
 do $$
 begin
   begin
@@ -49,6 +61,13 @@ begin
   begin
     perform public.create_memory_circle('Should not be created');
     raise exception 'Deleting account could create a circle';
+  exception when others then
+    if sqlerrm <> 'Account deletion is in progress' then raise; end if;
+  end;
+  begin
+    insert into public.private_memories(user_id, source_id, title, story, memory_date)
+    values ('00000000-0000-0000-0000-000000000012', 'late-memory', 'Late memory', 'Must be blocked', '2020-01-03');
+    raise exception 'Deleting account could create a private memory';
   exception when others then
     if sqlerrm <> 'Account deletion is in progress' then raise; end if;
   end;
@@ -77,7 +96,7 @@ end $$;
 set local role service_role;
 do $$
 begin
-  if (select count(*) from public.account_deletion_media('00000000-0000-0000-0000-000000000012')) <> 1 then
+  if (select count(*) from public.account_deletion_media('00000000-0000-0000-0000-000000000012')) <> 2 then
     raise exception 'Deletion media listing is incorrect';
   end if;
 end $$;
@@ -87,7 +106,9 @@ select set_config('request.jwt.claim.sub', '', true);
 delete from auth.users where id = '00000000-0000-0000-0000-000000000012';
 do $$
 begin
-  if exists (select 1 from public.event_contributions) or exists (select 1 from public.circle_members where user_id = '00000000-0000-0000-0000-000000000012') then
+  if exists (select 1 from public.event_contributions)
+    or exists (select 1 from public.circle_members where user_id = '00000000-0000-0000-0000-000000000012')
+    or exists (select 1 from public.private_memories where user_id = '00000000-0000-0000-0000-000000000012') then
     raise exception 'User data survived account deletion';
   end if;
   if not exists (select 1 from public.circle_events where id = '20000000-0000-0000-0000-000000000011' and created_by is null) then

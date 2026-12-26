@@ -16,7 +16,15 @@ export async function middleware(request: NextRequest) {
       },
     },
   });
-  await supabase.auth.getUser();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user && request.nextUrl.pathname.startsWith("/social")) {
+    const authUrl = request.nextUrl.clone();
+    authUrl.pathname = "/auth";
+    authUrl.search = "";
+    authUrl.searchParams.set("mode", "signup");
+    authUrl.searchParams.set("next", `${request.nextUrl.pathname}${request.nextUrl.search}`);
+    return NextResponse.redirect(authUrl);
+  }
   return response;
 }
 

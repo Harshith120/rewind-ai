@@ -35,9 +35,17 @@ export async function POST(request: NextRequest) {
         if (deleteError) throw deleteError;
         return NextResponse.json({ complete: true });
       }
-      const paths: string[] = media.map((item: { name: string }) => item.name);
-      const { error: removeError } = await admin.storage.from("circle-media").remove(paths);
-      if (removeError) throw removeError;
+      const byBucket = new Map<string, string[]>();
+      for (const item of media as { bucket_id: string; name: string }[]) {
+        if (item.bucket_id !== "circle-media" && item.bucket_id !== "private-memories") {
+          throw new Error("Account deletion returned an unexpected storage bucket.");
+        }
+        byBucket.set(item.bucket_id, [...(byBucket.get(item.bucket_id) ?? []), item.name]);
+      }
+      for (const [bucket, paths] of byBucket) {
+        const { error: removeError } = await admin.storage.from(bucket).remove(paths);
+        if (removeError) throw removeError;
+      }
     }
     return NextResponse.json({ complete: false });
   } catch {
